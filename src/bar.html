@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<link rel="stylesheet" href="bar.css">
+</head>
+<body>
+  <div id="strip"><div id="progress"></div></div>
+  <div id="bar">
+    <div class="group" id="traffic">
+      <button class="dot close" data-cmd="close" title="Close"></button>
+      <button class="dot min" data-cmd="minimize" title="Minimize"></button>
+      <button class="dot max" data-cmd="maximize" title="Maximize"></button>
+    </div>
+    <div class="group">
+      <button class="icon" data-cmd="back" id="back" title="Back">&#8249;</button>
+      <button class="icon" data-cmd="forward" id="forward" title="Forward">&#8250;</button>
+      <button class="icon" data-cmd="reload" id="reload" title="Reload">&#8635;</button>
+    </div>
+    <form id="form" autocomplete="off">
+      <input id="url" spellcheck="false" placeholder="Search or enter address">
+    </form>
+  </div>
+<script src="bar.js"></script>
+</body>
+</html>

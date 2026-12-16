@@ -1,0 +1,45 @@
+{
+  "name": "mnml",
+  "version": "0.1.0",
+  "description": "MNML: a minimalist, borderless, Arc-style browser built on Chromium via Electron",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "screenshot": "electron scripts/screenshot.js",
+    "dist:mac": "electron-builder --mac",
+    "release:mac": "bash scripts/release-mac.sh"
+  },
+  "devDependencies": {
+    "electron": "^44.7.0",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.syntaxless.mnml",
+    "productName": "MNML",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "hardenedRuntime": true
+    },
+    "dmg": {
+      "title": "${productName} ${version}",
+      "artifactName": "${productName}.${ext}"
+    }
+  }
+}

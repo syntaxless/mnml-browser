@@ -1,0 +1,75 @@
+:root {
+  --bg: rgba(250, 250, 252, 0.86);
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --field: rgba(0, 0, 0, 0.06);
+  --field-focus: #ffffff;
+  --ring: rgba(10, 132, 255, 0.55);
+  --border: rgba(0, 0, 0, 0.08);
+  --accent: #0a84ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: rgba(36, 36, 40, 0.86);
+    --fg: #f5f5f7;
+    --muted: #a1a1a6;
+    --field: rgba(255, 255, 255, 0.08);
+    --field-focus: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.08);
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html, body {
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font: 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--fg);
+  user-select: none;
+}
+#strip { position: absolute; inset: 0 0 auto 0; height: 6px; }
+#progress {
+  height: 2px; width: 0; background: var(--accent); opacity: 0;
+  transition: width 0.4s ease, opacity 0.3s ease;
+}
+body.loading #progress { width: 70%; opacity: 1; transition: width 8s cubic-bezier(.1,.7,.3,1), opacity .2s; }
+body.done #progress { width: 100%; opacity: 0; }
+
+#bar {
+  position: absolute; inset: 6px 8px auto 8px; height: 40px;
+  display: flex; align-items: center; gap: 10px; padding: 0 10px;
+  background: var(--bg);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+  transform: translateY(-56px); opacity: 0;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+  -webkit-app-region: drag; /* grab the bar to move the window */
+}
+body.expanded #bar { transform: none; opacity: 1; }
+button, input { -webkit-app-region: no-drag; }
+
+.group { display: flex; align-items: center; gap: 2px; }
+#traffic { gap: 7px; padding-right: 4px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; cursor: default; }
+.dot.close { background: #ff5f57; }
+.dot.min { background: #febc2e; }
+.dot.max { background: #28c840; }
+#traffic:not(:hover) .dot { filter: saturate(0.7); }
+
+.icon {
+  width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--fg); font-size: 20px; line-height: 1; cursor: default;
+}
+#reload { font-size: 16px; }
+.icon:hover:not(:disabled) { background: var(--field); }
+.icon:disabled { color: var(--muted); opacity: 0.45; }
+
+#form { flex: 1; min-width: 0; }
+#url {
+  width: 100%; height: 28px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: var(--field); color: var(--fg); font: inherit; outline: none;
+  text-align: center; text-overflow: ellipsis; user-select: text;
+}
+#url:focus { background: var(--field-focus); text-align: left; box-shadow: 0 0 0 3px var(--ring); }
