@@ -4,7 +4,6 @@ const back = document.getElementById('back');
 const forward = document.getElementById('forward');
 const reload = document.getElementById('reload');
 let current = { url: '' };
-let collapseTimer = null;
 
 // Show a clean host + path when idle, the full URL while editing.
 function pretty(u) {
@@ -35,21 +34,10 @@ window.browser.onExpanded(({ expanded, focus }) => {
   }
 });
 
-// Reveal on hover over the top strip; hide shortly after the pointer leaves,
-// unless the user is typing in the address field.
-document.documentElement.addEventListener('mouseenter', () => {
-  clearTimeout(collapseTimer);
-  window.browser.hover(true);
-});
-document.documentElement.addEventListener('mouseleave', () => {
-  clearTimeout(collapseTimer);
-  collapseTimer = setTimeout(() => {
-    if (document.activeElement !== url) window.browser.hover(false);
-  }, 350);
-});
-
-url.addEventListener('focus', () => { url.value = current.url || ''; url.select(); });
-url.addEventListener('blur', () => { render(); if (!document.querySelector(':hover')) window.browser.hover(false); });
+// Showing and hiding is driven from the main process (it watches the pointer), so
+// there is nothing to do here except report whether the field has focus.
+url.addEventListener('focus', () => { window.browser.focus(true); url.value = current.url || ''; url.select(); });
+url.addEventListener('blur', () => { window.browser.focus(false); render(); });
 url.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { url.blur(); window.browser.dismiss(); }
 });
@@ -63,6 +51,17 @@ document.getElementById('form').addEventListener('submit', (e) => {
 document.querySelectorAll('[data-cmd]').forEach((el) =>
   el.addEventListener('click', () => window.browser.cmd(el.dataset.cmd)));
 
-document.getElementById('bar').addEventListener('dblclick', (e) => {
-  if (e.target.id === 'bar') window.browser.cmd('maximize');
+// Drag the window by any empty part of the bar (including the margin around it).
+const isControl = (el) => el.closest('button, input');
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || isControl(e.target)) return;
+  document.documentElement.setPointerCapture(e.pointerId);
+  window.browser.drag(true);
+});
+const endDrag = () => window.browser.drag(false);
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+window.addEventListener('blur', endDrag);
+document.addEventListener('dblclick', (e) => {
+  if (!isControl(e.target)) window.browser.cmd('maximize');
 });

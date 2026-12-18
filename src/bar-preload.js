@@ -2,7 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('browser', {
-  hover: (expanded) => ipcRenderer.send('bar:hover', expanded),
+  focus: (focused) => ipcRenderer.send('bar:focus', focused),
+  drag: (active) => ipcRenderer.send('win:drag', active),
   dismiss: () => ipcRenderer.send('bar:dismiss'),
   go: (input) => ipcRenderer.send('nav:go', input),
   cmd: (name) => ipcRenderer.send('nav:cmd', name),

@@ -1,14 +1,18 @@
 // MNML, a minimal Arc-style browser: a borderless window holding one Chromium page,
 // with an address bar that slides in only when the pointer touches the top edge.
 const {
-  app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, dialog, session, nativeTheme,
+  app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, dialog, session, nativeTheme, screen,
 } = require('electron');
 const path = require('path');
 
 const HOME_URL = 'https://www.google.com';
 const SEARCH_URL = 'https://www.google.com/search?q=';
-const BAR_COLLAPSED = 6; // invisible hover strip at the top edge, in px
+const BAR_COLLAPSED = 3; // thin strip that only carries the load-progress line, in px
 const BAR_EXPANDED = 52;
+const HOT_ZONE = 10; // pointer within this many px of the top edge reveals the bar
+const KEEP_ZONE = BAR_EXPANDED + 14; // bar stays open while the pointer is within this
+const REVEAL_DWELL = 80; // ms the pointer must rest in the hot zone (ignores fly-bys)
+const HIDE_DELAY = 500; // ms the pointer must stay away before the bar hides
 const CORNER_RADIUS = 10; // window corner rounding, in px
 const isMac = process.platform === 'darwin';
 
@@ -59,7 +63,9 @@ function createWindow(url = HOME_URL) {
   win.contentView.addChildView(page);
   win.contentView.addChildView(bar); // added last = drawn on top
 
-  const state = { win, page, bar, expanded: false, fullscreen: false };
+  const state = {
+    win, page, bar, expanded: false, fullscreen: false, barFocused: false, suppress: false, hotSince: null, leaveAt: null, drag: null,
+  };
   windows.set(page.webContents.id, state);
   windows.set(bar.webContents.id, state);
 
@@ -115,7 +121,11 @@ function createWindow(url = HOME_URL) {
   wc.on('before-input-event', (e, input) => handleShortcut(state, e, input));
   bar.webContents.on('before-input-event', (e, input) => handleShortcut(state, e, input));
 
+  state.watcher = setInterval(() => watchPointer(state), 50);
+
   win.on('closed', () => {
+    clearInterval(state.watcher);
+    stopDrag(state);
     windows.delete(page.webContents.id);
     windows.delete(bar.webContents.id);
     page.webContents.close();
@@ -131,10 +141,63 @@ function createWindow(url = HOME_URL) {
 
 function setExpanded(state, expanded, { focus = false } = {}) {
   state.expanded = expanded;
+  state.hotSince = null;
+  state.leaveAt = null;
+  state.barFocused = expanded && focus;
   state.layout();
   state.bar.webContents.send('bar:expanded', { expanded, focus });
   if (focus) state.bar.webContents.focus();
   else if (!expanded) state.page.webContents.focus();
+}
+
+// The bar is revealed and hidden from here, by watching the pointer position, rather
+// than from mouse events inside the bar view. That makes it independent of tiny
+// hover targets and enter/leave glitches: a generous hot zone, a short dwell to
+// reveal, a grace period before hiding, and it never hides while the field is focused.
+function watchPointer(state) {
+  const { win } = state;
+  if (win.isDestroyed() || state.fullscreen || state.drag) return;
+  const now = Date.now();
+  const p = screen.getCursorScreenPoint();
+  const b = win.getBounds();
+  const inX = p.x >= b.x && p.x < b.x + b.width;
+  const dy = p.y - b.y;
+  const inHot = inX && dy >= 0 && dy < HOT_ZONE && win.isFocused();
+  const inKeep = inX && dy >= 0 && dy < KEEP_ZONE;
+
+  if (!state.expanded) {
+    if (!inKeep) state.suppress = false; // re-arm once the pointer has left after a navigation
+    if (inHot && !state.suppress) {
+      state.hotSince = state.hotSince || now;
+      if (now - state.hotSince >= REVEAL_DWELL) setExpanded(state, true);
+    } else {
+      state.hotSince = null;
+    }
+  } else if (state.barFocused || inKeep) {
+    state.leaveAt = null;
+  } else {
+    state.leaveAt = state.leaveAt || now;
+    if (now - state.leaveAt >= HIDE_DELAY) setExpanded(state, false);
+  }
+}
+
+// Moving the frameless window: the bar reports pointer-down on its empty areas and
+// we follow the cursor from here, which behaves the same on macOS, Windows and Linux.
+function startDrag(state) {
+  if (state.drag || state.win.isMaximized() || state.win.isFullScreen()) return;
+  const start = screen.getCursorScreenPoint();
+  const bounds = state.win.getBounds();
+  const timer = setInterval(() => {
+    if (state.win.isDestroyed()) return stopDrag(state);
+    const p = screen.getCursorScreenPoint();
+    state.win.setBounds({ ...bounds, x: bounds.x + p.x - start.x, y: bounds.y + p.y - start.y });
+  }, 8);
+  state.drag = { timer };
+}
+function stopDrag(state) {
+  if (!state.drag) return;
+  clearInterval(state.drag.timer);
+  state.drag = null;
 }
 
 function handleShortcut(state, e, input) {
@@ -197,19 +260,27 @@ function pageContextMenu(state, params) {
 // --- IPC from the address bar ------------------------------------------------
 const stateFor = (event) => windows.get(event.sender.id);
 
-ipcMain.on('bar:hover', (event, expanded) => {
+ipcMain.on('bar:focus', (event, focused) => {
   const state = stateFor(event);
-  if (state && state.expanded !== expanded) setExpanded(state, expanded);
+  if (state) state.barFocused = !!focused;
 });
 ipcMain.on('bar:dismiss', (event) => {
   const state = stateFor(event);
-  if (state) setExpanded(state, false);
+  if (!state) return;
+  state.suppress = true;
+  setExpanded(state, false);
+});
+ipcMain.on('win:drag', (event, active) => {
+  const state = stateFor(event);
+  if (!state) return;
+  if (active) startDrag(state); else stopDrag(state);
 });
 ipcMain.on('nav:go', (event, input) => {
   const state = stateFor(event);
   const url = state && toUrl(input);
   if (!url) return;
   state.page.webContents.loadURL(url);
+  state.suppress = true;
   setExpanded(state, false);
 });
 ipcMain.on('nav:cmd', (event, cmd) => {
@@ -227,22 +298,65 @@ ipcMain.on('nav:cmd', (event, cmd) => {
   }
 });
 
-// Electron grants every permission by default; ask for the sensitive ones instead.
-const ASK = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb', 'display-capture']);
-function setupPermissions() {
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-    if (!ASK.has(permission)) return callback(true);
-    const state = windows.get(wc.id);
-    const origin = (() => { try { return new URL(details.requestingUrl).origin; } catch { return 'This site'; } })();
-    const what = permission === 'media' ? `use your ${(details.mediaTypes || ['camera/microphone']).join(' and ')}` : `use ${permission}`;
-    dialog.showMessageBox(state ? state.win : undefined, {
-      type: 'question',
-      buttons: ['Allow', 'Block'],
-      defaultId: 1,
-      cancelId: 1,
-      message: `${origin} wants to ${what}.`,
-    }).then(({ response }) => callback(response === 0));
+// Permissions. Electron grants everything by default, which is how sites end up with
+// geolocation, notifications and device access without asking. Policy here:
+//  - quietly granted: things that are needed for normal pages and carry no privacy cost
+//  - quietly denied: location, notifications, clipboard reads, device access and the rest
+//  - asked once per site per session: camera / microphone only (video calls need them)
+const ALLOW = new Set([
+  'fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'speaker-selection',
+]);
+const ASK = new Set(['media']);
+const mediaDecisions = new Map(); // "origin|kind" -> boolean, remembered until quit
+const pending = new Map(); // "origin|kind" -> Promise<boolean>, so one dialog serves simultaneous requests
+
+const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+
+function askMedia(wc, origin, kinds) {
+  const key = `${origin}|${kinds.join('+')}`;
+  if (mediaDecisions.has(key)) return Promise.resolve(mediaDecisions.get(key));
+  if (pending.has(key)) return pending.get(key);
+  const state = windows.get(wc.id);
+  const what = kinds.map((k) => (k === 'video' ? 'camera' : 'microphone')).join(' and ');
+  const promise = dialog.showMessageBox(state ? state.win : undefined, {
+    type: 'question',
+    buttons: ['Allow', 'Block'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `${origin} wants to use your ${what}.`,
+    detail: 'Your choice is remembered until you quit MNML.',
+  }).then(({ response }) => {
+    const allowed = response === 0;
+    mediaDecisions.set(key, allowed);
+    pending.delete(key);
+    return allowed;
   });
+  pending.set(key, promise);
+  return promise;
+}
+
+function setupPermissions() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (ALLOW.has(permission)) return callback(true);
+    if (!ASK.has(permission)) return callback(false); // e.g. geolocation: no prompt, no access
+    const origin = originOf(details.requestingUrl);
+    const kinds = (details.mediaTypes || []).filter((k) => k === 'audio' || k === 'video');
+    if (!origin || !kinds.length || !windows.has(wc.id)) return callback(false);
+    return askMedia(wc, origin, kinds).then(callback);
+  });
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
+    if (ALLOW.has(permission)) return true;
+    if (permission === 'media') {
+      const kind = details && details.mediaType;
+      if (kind === 'audio' || kind === 'video') return mediaDecisions.get(`${requestingOrigin}|${kind}`) === true;
+      return false;
+    }
+    return false;
+  });
+  // Screen sharing is not supported; fail cleanly instead of showing a broken picker.
+  ses.setDisplayMediaRequestHandler((_request, callback) => callback({}));
+  ses.setDevicePermissionHandler(() => false);
 }
 
 app.whenReady().then(() => {

@@ -27,7 +27,7 @@ html, body {
   color: var(--fg);
   user-select: none;
 }
-#strip { position: absolute; inset: 0 0 auto 0; height: 6px; }
+#strip { position: absolute; inset: 0 0 auto 0; height: 3px; overflow: hidden; }
 #progress {
   height: 2px; width: 0; background: var(--accent); opacity: 0;
   transition: width 0.4s ease, opacity 0.3s ease;
@@ -45,10 +45,8 @@ body.done #progress { width: 100%; opacity: 0; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
   transform: translateY(-56px); opacity: 0;
   transition: transform 0.18s ease, opacity 0.18s ease;
-  -webkit-app-region: drag; /* grab the bar to move the window */
 }
 body.expanded #bar { transform: none; opacity: 1; }
-button, input { -webkit-app-region: no-drag; }
 
 .group { display: flex; align-items: center; gap: 2px; }
 #traffic { gap: 7px; padding-right: 4px; }
