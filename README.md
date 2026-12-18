@@ -34,7 +34,11 @@ To save screenshots of pages as this browser renders them: `npm run screenshot -
 | Cmd+[ / Cmd+] (or Alt+Left/Right) | Back / forward |
 | Cmd+R, Shift+Cmd+R, F5 | Reload, hard reload |
 | Cmd+= / Cmd+- / Cmd+0 | Zoom in / out / reset |
+| Cmd+F | Find in page (Enter / Shift+Enter for next / previous, Esc closes) |
+| Cmd+D | Bookmark or unbookmark the page (star in the bar) |
 | F12 or Cmd+Alt+I | DevTools |
+
+Bookmarks are a small JSON file in the user-data folder and show up as suggestions while you type in the address bar. Downloads go straight to your Downloads folder, with a small progress pill in the bar; click it when done to reveal the file.
 
 Right-click a page for link, image, copy/paste and Inspect actions. Location, notifications and other sensitive permissions are denied silently; only camera and microphone ask (once per site until you quit).
 

@@ -1,7 +1,7 @@
 // MNML, a minimal Arc-style browser: a borderless window holding one Chromium page,
 // with an address bar that slides in only when the pointer touches the top edge.
 const {
-  app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, dialog, session, nativeTheme, screen,
+  app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, dialog, session, nativeTheme, screen, shell,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -142,6 +142,9 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
       canGoForward: wc.navigationHistory.canGoForward(),
       maximized: win.isMaximized(),
       isMac,
+      bookmarked: bookmarks.some((b) => b.url === wc.getURL()),
+      bookmarks: bookmarks.slice(0, 200),
+      download: state.download || null,
       tabs: state.tabs.map((t) => ({
         id: t.id,
         title: t.view.webContents.getTitle() || hostOf(t.view.webContents.getURL()) || 'New Tab',
@@ -207,6 +210,9 @@ function createTab(state, url, { activate = true } = {}) {
   wc.setWindowOpenHandler(({ url: target }) => {
     createTab(state, target);
     return { action: 'deny' };
+  });
+  wc.on('found-in-page', (_e, r) => {
+    if (tab === state.active) bar.webContents.send('find:result', { active: r.activeMatchOrdinal, total: r.matches });
   });
   wc.on('context-menu', (_e, params) => pageContextMenu(state, tab, params));
   wc.on('before-input-event', (e, input) => handleShortcut(state, e, input));
@@ -318,6 +324,8 @@ function handleShortcut(state, e, input) {
   const nav = wc.navigationHistory;
   let handled = true;
   if (mod && key === 'l') setExpanded(state, true, { focus: true });
+  else if (mod && key === 'f') { setExpanded(state, true, { focus: true }); state.bar.webContents.send('find:open'); }
+  else if (mod && key === 'd') toggleBookmark(state);
   else if (mod && key === 'n') createWindow([]);
   else if (mod && key === 't') createTab(state, null);
   else if (mod && key === 'w') closeTab(state, state.active);
@@ -374,6 +382,53 @@ function pageContextMenu(state, tab, params) {
   Menu.buildFromTemplate(items).popup({ window: state.win });
 }
 
+// --- Bookmarks -----------------------------------------------------------------
+// A plain JSON list in the user-data folder: [{ url, title }].
+const bookmarksFile = () => path.join(app.getPath('userData'), 'bookmarks.json');
+let bookmarks = [];
+function loadBookmarks() {
+  try { bookmarks = JSON.parse(fs.readFileSync(bookmarksFile(), 'utf8')).filter((b) => b && b.url); } catch { bookmarks = []; }
+}
+function toggleBookmark(state) {
+  const wc = state.active.view.webContents;
+  const url = wc.getURL();
+  if (!/^(https?|file):/i.test(url)) return;
+  const i = bookmarks.findIndex((b) => b.url === url);
+  if (i >= 0) bookmarks.splice(i, 1);
+  else bookmarks.push({ url, title: wc.getTitle() || hostOf(url) });
+  try { fs.writeFileSync(bookmarksFile(), JSON.stringify(bookmarks)); } catch { /* best effort */ }
+  for (const st of allStates) st.sendState();
+}
+
+// --- Downloads -----------------------------------------------------------------
+// Files go straight to the Downloads folder (no save dialog). The bar shows one small
+// progress pill for the latest download; clicking it once finished reveals the file.
+function uniquePath(dir, name) {
+  const { name: base, ext } = path.parse(name);
+  let candidate = path.join(dir, name);
+  for (let n = 1; fs.existsSync(candidate); n += 1) candidate = path.join(dir, `${base} (${n})${ext}`);
+  return candidate;
+}
+function setupDownloads() {
+  session.defaultSession.on('will-download', (_event, item, wc) => {
+    const savePath = uniquePath(app.getPath('downloads'), item.getFilename());
+    item.setSavePath(savePath);
+    const state = windows.get(wc.id);
+    const push = (done, ok) => {
+      if (!state) return;
+      state.download = {
+        name: path.basename(savePath), path: savePath, done, ok,
+        percent: item.getTotalBytes() ? Math.round((item.getReceivedBytes() / item.getTotalBytes()) * 100) : -1,
+      };
+      state.sendState();
+      if (done && !state.expanded) { setExpanded(state, true); state.leaveAt = Date.now(); } // flash it briefly
+    };
+    push(false, false);
+    item.on('updated', () => push(false, false));
+    item.once('done', (_e, result) => push(true, result === 'completed'));
+  });
+}
+
 // --- IPC from the address bar ------------------------------------------------
 const stateFor = (event) => windows.get(event.sender.id);
 
@@ -409,6 +464,28 @@ ipcMain.on('tab:close', (event, id) => {
   const state = stateFor(event);
   const tab = state && state.tabs.find((t) => t.id === id);
   if (tab) closeTab(state, tab);
+});
+ipcMain.on('find:query', (event, { text, forward }) => {
+  const state = stateFor(event);
+  if (!state) return;
+  const wc = state.page.webContents;
+  if (text) wc.findInPage(text, { forward, findNext: false }); else wc.stopFindInPage('clearSelection');
+});
+ipcMain.on('find:next', (event, { text, forward }) => {
+  const state = stateFor(event);
+  if (state && text) state.page.webContents.findInPage(text, { forward, findNext: true });
+});
+ipcMain.on('find:stop', (event) => {
+  const state = stateFor(event);
+  if (state) state.page.webContents.stopFindInPage('clearSelection');
+});
+ipcMain.on('bookmark:toggle', (event) => {
+  const state = stateFor(event);
+  if (state) toggleBookmark(state);
+});
+ipcMain.on('download:reveal', (event) => {
+  const state = stateFor(event);
+  if (state && state.download && state.download.done && state.download.ok) shell.showItemInFolder(state.download.path);
 });
 ipcMain.on('nav:cmd', (event, cmd) => {
   const state = stateFor(event);
@@ -489,6 +566,8 @@ function setupPermissions() {
 
 app.whenReady().then(() => {
   setupPermissions();
+  setupDownloads();
+  loadBookmarks();
   if (isMac) {
     // Keep standard Edit roles so copy/paste shortcuts work in the bar on macOS.
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));

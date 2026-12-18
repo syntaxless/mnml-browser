@@ -45,7 +45,43 @@ function renderTabs() {
   }));
 }
 
-window.browser.onState((s) => { current = s; render(); renderTabs(); });
+const star = document.getElementById('star');
+const dl = document.getElementById('download');
+const marks = document.getElementById('marks');
+function renderExtras() {
+  star.textContent = current.bookmarked ? '\u2605' : '\u2606';
+  star.classList.toggle('on', !!current.bookmarked);
+  const d = current.download;
+  dl.hidden = !d;
+  if (d) {
+    dl.textContent = d.done ? (d.ok ? `\u2193 ${d.name} \u2713` : `\u2193 ${d.name} failed`) : `\u2193 ${d.name} ${d.percent >= 0 ? `${d.percent}%` : ''}`;
+    dl.title = d.done && d.ok ? 'Show in folder' : d.name;
+  }
+  marks.replaceChildren(...(current.bookmarks || []).map((b) => {
+    const o = document.createElement('option');
+    o.value = b.url;
+    o.label = b.title;
+    return o;
+  }));
+}
+star.addEventListener('click', () => window.browser.toggleBookmark());
+dl.addEventListener('click', () => window.browser.revealDownload());
+
+// Find in page: Cmd/Ctrl+F turns the address field into a search field.
+let finding = false;
+const findcount = document.getElementById('findcount');
+function setFinding(on) {
+  finding = on;
+  body.classList.toggle('finding', on);
+  findcount.hidden = !on;
+  url.placeholder = on ? 'Find in page' : 'Search or enter address';
+  if (on) { url.value = ''; findcount.textContent = ''; }
+}
+window.browser.onFindOpen(() => { setFinding(true); url.value = ''; url.focus(); });
+window.browser.onFindResult((r) => { findcount.textContent = r.total ? `${r.active}/${r.total}` : 'none'; });
+url.addEventListener('input', () => { if (finding) window.browser.findQuery(url.value, true); });
+
+window.browser.onState((s) => { current = s; render(); renderTabs(); renderExtras(); });
 window.browser.onExpanded(({ expanded, focus }) => {
   body.classList.toggle('expanded', expanded);
   if (focus) {
@@ -57,11 +93,18 @@ window.browser.onExpanded(({ expanded, focus }) => {
 
 // Showing and hiding is driven from the main process (it watches the pointer), so
 // there is nothing to do here except report whether the field has focus.
-url.addEventListener('focus', () => { window.browser.focus(true); url.value = current.url || ''; url.select(); });
-url.addEventListener('blur', () => { window.browser.focus(false); render(); });
+url.addEventListener('focus', () => { window.browser.focus(true); if (finding) return; url.value = current.url || ''; url.select(); });
+url.addEventListener('blur', () => {
+  window.browser.focus(false);
+  if (finding) { setFinding(false); window.browser.findStop(); }
+  render();
+});
 url.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { url.blur(); window.browser.dismiss(); }
 });
+url.addEventListener('keydown', (e) => {
+  if (finding && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); window.browser.findNext(url.value, !e.shiftKey); }
+}, true);
 
 document.getElementById('form').addEventListener('submit', (e) => {
   e.preventDefault();
