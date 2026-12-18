@@ -64,6 +64,17 @@ function renderExtras() {
     return o;
   }));
 }
+const lock = document.getElementById('lock');
+function renderPrompt() {
+  const pr = current.prompt;
+  body.classList.toggle('prompting', !!pr);
+  if (pr) document.getElementById('promptText').textContent = `${pr.origin.replace(/^https?:\/\//, '')} wants to use your ${pr.what}`;
+  lock.hidden = !current.hasPerms;
+}
+lock.addEventListener('click', () => window.browser.permissionsMenu());
+document.getElementById('pAllow').addEventListener('click', () => window.browser.answerPrompt('allow'));
+document.getElementById('pBlock').addEventListener('click', () => window.browser.answerPrompt('block'));
+document.getElementById('pClose').addEventListener('click', () => window.browser.answerPrompt('dismiss'));
 star.addEventListener('click', () => window.browser.toggleBookmark());
 dl.addEventListener('click', () => window.browser.revealDownload());
 
@@ -81,7 +92,7 @@ window.browser.onFindOpen(() => { setFinding(true); url.value = ''; url.focus();
 window.browser.onFindResult((r) => { findcount.textContent = r.total ? `${r.active}/${r.total}` : 'none'; });
 url.addEventListener('input', () => { if (finding) window.browser.findQuery(url.value, true); });
 
-window.browser.onState((s) => { current = s; render(); renderTabs(); renderExtras(); });
+window.browser.onState((s) => { current = s; render(); renderTabs(); renderExtras(); renderPrompt(); });
 window.browser.onExpanded(({ expanded, focus }) => {
   body.classList.toggle('expanded', expanded);
   if (focus) {
@@ -116,7 +127,7 @@ document.querySelectorAll('[data-cmd]').forEach((el) =>
   el.addEventListener('click', () => window.browser.cmd(el.dataset.cmd)));
 
 // Drag the window by any empty part of the bar (including the margin around it).
-const isControl = (el) => el.closest('button, input, .tab');
+const isControl = (el) => el.closest('button, input, .tab, #prompt');
 document.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isControl(e.target)) return;
   document.documentElement.setPointerCapture(e.pointerId);

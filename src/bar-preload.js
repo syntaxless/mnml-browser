@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('browser', {
   revealDownload: () => ipcRenderer.send('download:reveal'),
   onFindOpen: (fn) => ipcRenderer.on('find:open', () => fn()),
   onFindResult: (fn) => ipcRenderer.on('find:result', (_e, r) => fn(r)),
+  answerPrompt: (answer) => ipcRenderer.send('perm:answer', answer),
+  permissionsMenu: () => ipcRenderer.send('perm:menu'),
   cmd: (name) => ipcRenderer.send('nav:cmd', name),
   onState: (fn) => ipcRenderer.on('nav:state', (_e, s) => fn(s)),
   onExpanded: (fn) => ipcRenderer.on('bar:expanded', (_e, s) => fn(s)),

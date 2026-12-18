@@ -10,6 +10,9 @@ const HOME_URL = 'https://www.google.com';
 const SEARCH_URL = 'https://www.google.com/search?q=';
 const BAR_COLLAPSED = 3; // thin strip that only carries the load-progress line, in px
 const BAR_EXPANDED = 52;
+const PROMPT_ROW = 38; // extra height while a permission chip is showing
+const PROMPT_TIMEOUT = 15000; // ms before an unanswered chip goes away (counts as dismissed)
+const GESTURE_WINDOW = 10000; // ms after a click/keypress in a tab during which it may prompt
 const TABS_ROW = 34; // extra height for the tab strip, shown when there is more than one tab
 const HOT_ZONE = 10; // pointer within this many px of the top edge reveals the bar
 const REVEAL_DWELL = 80; // ms the pointer must rest in the hot zone (ignores fly-bys)
@@ -102,7 +105,7 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
 
   const state = {
     win, bar, tabs: [], active: null, normalBounds: win.getBounds(),
-    expanded: false, fullscreen: false, barFocused: false, suppress: false, hotSince: null, leaveAt: null, drag: null,
+    expanded: false, fullscreen: false, barFocused: false, suppress: false, hotSince: null, leaveAt: null, drag: null, prompts: [],
   };
   Object.defineProperty(state, 'page', { get: () => state.active.view });
   allStates.add(state);
@@ -111,7 +114,7 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
   const barHeight = () => {
     if (state.fullscreen) return 0;
     if (!state.expanded) return BAR_COLLAPSED;
-    return state.tabs.length > 1 ? BAR_EXPANDED + TABS_ROW : BAR_EXPANDED;
+    return BAR_EXPANDED + (state.tabs.length > 1 ? TABS_ROW : 0) + (state.prompts.length ? PROMPT_ROW : 0);
   };
   state.keepZone = () => barHeight() + 14;
   state.layout = () => {
@@ -145,6 +148,8 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
       bookmarked: bookmarks.some((b) => b.url === wc.getURL()),
       bookmarks: bookmarks.slice(0, 200),
       download: state.download || null,
+      prompt: state.prompts[0] ? { origin: state.prompts[0].origin, what: state.prompts[0].what } : null,
+      hasPerms: hasDecisions(originOf(wc.getURL())),
       tabs: state.tabs.map((t) => ({
         id: t.id,
         title: t.view.webContents.getTitle() || hostOf(t.view.webContents.getURL()) || 'New Tab',
@@ -165,6 +170,7 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
   win.on('closed', () => {
     clearInterval(state.watcher);
     stopDrag(state);
+    for (const pr of state.prompts.splice(0)) { clearTimeout(pr.timer); pr.resolve('dismiss'); }
     allStates.delete(state);
     for (const t of state.tabs) { windows.delete(t.view.webContents.id); t.view.webContents.close(); }
     windows.delete(bar.webContents.id);
@@ -213,6 +219,9 @@ function createTab(state, url, { activate = true } = {}) {
   });
   wc.on('found-in-page', (_e, r) => {
     if (tab === state.active) bar.webContents.send('find:result', { active: r.activeMatchOrdinal, total: r.matches });
+  });
+  wc.on('input-event', (_e, ev) => {
+    if (['mouseDown', 'keyDown', 'rawKeyDown', 'touchStart'].includes(ev.type)) tab.lastInput = Date.now();
   });
   wc.on('context-menu', (_e, params) => pageContextMenu(state, tab, params));
   wc.on('before-input-event', (e, input) => handleShortcut(state, e, input));
@@ -289,7 +298,7 @@ function watchPointer(state) {
     } else {
       state.hotSince = null;
     }
-  } else if (state.barFocused || inKeep) {
+  } else if (state.barFocused || inKeep || state.prompts.length) {
     state.leaveAt = null;
   } else {
     state.leaveAt = state.leaveAt || now;
@@ -326,6 +335,7 @@ function handleShortcut(state, e, input) {
   if (mod && key === 'l') setExpanded(state, true, { focus: true });
   else if (mod && key === 'f') { setExpanded(state, true, { focus: true }); state.bar.webContents.send('find:open'); }
   else if (mod && key === 'd') toggleBookmark(state);
+  else if (mod && input.shift && key === 'p') permissionsMenu(state);
   else if (mod && key === 'n') createWindow([]);
   else if (mod && key === 't') createTab(state, null);
   else if (mod && key === 'w') closeTab(state, state.active);
@@ -487,6 +497,14 @@ ipcMain.on('download:reveal', (event) => {
   const state = stateFor(event);
   if (state && state.download && state.download.done && state.download.ok) shell.showItemInFolder(state.download.path);
 });
+ipcMain.on('perm:answer', (event, answer) => {
+  const state = stateFor(event);
+  if (state && ['allow', 'block', 'dismiss'].includes(answer)) answerPrompt(state, answer);
+});
+ipcMain.on('perm:menu', (event) => {
+  const state = stateFor(event);
+  if (state) permissionsMenu(state);
+});
 ipcMain.on('nav:cmd', (event, cmd) => {
   const state = stateFor(event);
   if (!state) return;
@@ -506,13 +524,15 @@ ipcMain.on('nav:cmd', (event, cmd) => {
 // Permissions. Electron grants everything by default, which is how sites end up with
 // notifications and device access without asking. Policy here:
 //  - quietly granted: things that are needed for normal pages and carry no privacy cost
-//  - asked once per site, then remembered (saved in userData/permissions.json):
-//    camera, microphone and location
-//  - quietly denied: notifications, clipboard reads, device access and the rest
+//  - asked once per site with a small in-bar chip, then remembered (userData/permissions.json):
+//    camera, microphone, location and notifications
+//  - quietly denied: clipboard reads, device access and the rest
 const ALLOW = new Set([
   'fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'speaker-selection',
 ]);
-const LABELS = { video: 'camera', audio: 'microphone', geolocation: 'location' };
+const LABELS = {
+  geolocation: 'location', notifications: 'notifications', video: 'camera', audio: 'microphone',
+};
 const permFile = () => path.join(app.getPath('userData'), 'permissions.json');
 let decisions = {}; // "origin|kind" -> boolean
 const pending = new Map(); // "origin|kind" -> Promise<boolean>, so one dialog serves simultaneous requests
@@ -526,23 +546,50 @@ function remember(key, allowed) {
   try { fs.writeFileSync(permFile(), JSON.stringify(decisions)); } catch { /* best effort */ }
 }
 
-// Ask about every undecided kind in one dialog; resolves true only if all kinds are allowed.
+const dismissed = new Set(); // "origin|kind" the user ignored or closed this session: not asked again
+const hasDecisions = (origin) => !!origin && Object.keys(decisions).some((k) => k.startsWith(`${origin}|`));
+
+// Shows a small chip in the bar (no modal dialog) and resolves 'allow' | 'block' | 'dismiss'.
+function showChip(state, origin, what) {
+  return new Promise((resolve) => {
+    const prompt = { origin, what, resolve };
+    prompt.timer = setTimeout(() => answerPrompt(state, 'dismiss'), PROMPT_TIMEOUT);
+    state.prompts.push(prompt);
+    state.layout();
+    state.sendState();
+    if (!state.expanded) setExpanded(state, true);
+  });
+}
+function answerPrompt(state, answer) {
+  const prompt = state.prompts.shift();
+  if (!prompt) return;
+  clearTimeout(prompt.timer);
+  state.layout();
+  state.sendState();
+  prompt.resolve(answer);
+}
+
+// Chrome-like behaviour: a site is asked at most once. Requests are only surfaced when
+// they follow a real click or keypress in the active tab; anything else (page-load
+// prompts, background tabs) is denied quietly without recording a decision, so the site
+// can still ask properly later. Block is remembered; ignoring the chip silences the site
+// for the rest of the session.
 async function askPermission(wc, origin, kinds) {
-  const state = windows.get(wc.id);
   const undecided = kinds.filter((k) => !(`${origin}|${k}` in decisions));
   if (undecided.length) {
+    const state = windows.get(wc.id);
+    const tab = state && state.tabs.find((t) => t.view.webContents === wc);
+    if (!tab || tab !== state.active) return false;
+    if (undecided.some((k) => dismissed.has(`${origin}|${k}`))) return false;
+    if (!tab.lastInput || Date.now() - tab.lastInput > GESTURE_WINDOW) return false;
     const key = `${origin}|${undecided.join('+')}`;
     if (!pending.has(key)) {
       const what = undecided.map((k) => LABELS[k]).join(' and ');
-      pending.set(key, dialog.showMessageBox(state ? state.win : undefined, {
-        type: 'question',
-        buttons: ['Allow', 'Block'],
-        defaultId: 1,
-        cancelId: 1,
-        message: `${origin} wants to use your ${what}.`,
-        detail: 'Your choice is remembered for this site.',
-      }).then(({ response }) => {
-        for (const k of undecided) remember(`${origin}|${k}`, response === 0);
+      pending.set(key, showChip(state, origin, what).then((answer) => {
+        for (const k of undecided) {
+          if (answer === 'dismiss') dismissed.add(`${origin}|${k}`);
+          else remember(`${origin}|${k}`, answer === 'allow');
+        }
         pending.delete(key);
       }));
     }
@@ -551,12 +598,43 @@ async function askPermission(wc, origin, kinds) {
   return kinds.every((k) => decisions[`${origin}|${k}`] === true);
 }
 
+// Review / reset: a native menu for the current site's saved choices, plus reset-all.
+function permissionsMenu(state) {
+  const origin = originOf(state.active.view.webContents.getURL());
+  const items = [];
+  const set = (key, value) => {
+    if (value === null) { delete decisions[key]; dismissed.delete(key); } else decisions[key] = value;
+    try { fs.writeFileSync(permFile(), JSON.stringify(decisions)); } catch { /* best effort */ }
+    state.sendState();
+  };
+  if (origin) {
+    for (const kind of Object.keys(LABELS)) {
+      const key = `${origin}|${kind}`;
+      if (!(key in decisions)) continue;
+      items.push({
+        label: `${LABELS[kind][0].toUpperCase()}${LABELS[kind].slice(1)}: ${decisions[key] ? 'Allowed' : 'Blocked'}`,
+        submenu: [
+          { label: 'Allow', type: 'radio', checked: decisions[key] === true, click: () => set(key, true) },
+          { label: 'Block', type: 'radio', checked: decisions[key] === false, click: () => set(key, false) },
+          { label: 'Ask again', click: () => set(key, null) },
+        ],
+      });
+    }
+  }
+  if (!items.length) items.push({ label: origin ? `No saved permissions for ${origin}` : 'No saved permissions', enabled: false });
+  items.push({ type: 'separator' }, {
+    label: 'Reset all site permissions',
+    click: () => { decisions = {}; dismissed.clear(); set('', null); },
+  });
+  Menu.buildFromTemplate(items).popup({ window: state.win });
+}
+
 function setupPermissions() {
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (ALLOW.has(permission)) return callback(true);
     let kinds = [];
-    if (permission === 'geolocation') kinds = ['geolocation'];
+    if (permission === 'geolocation' || permission === 'notifications') kinds = [permission];
     else if (permission === 'media') kinds = (details.mediaTypes || []).filter((k) => k === 'audio' || k === 'video');
     const origin = originOf(details.requestingUrl);
     if (!kinds.length || !origin || !windows.has(wc.id)) return callback(false);
@@ -564,7 +642,7 @@ function setupPermissions() {
   });
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
     if (ALLOW.has(permission)) return true;
-    if (permission === 'geolocation') return decisions[`${requestingOrigin}|geolocation`] === true;
+    if (permission === 'geolocation' || permission === 'notifications') return decisions[`${requestingOrigin}|${permission}`] === true;
     if (permission === 'media') {
       const kind = details && details.mediaType;
       return (kind === 'audio' || kind === 'video') && decisions[`${requestingOrigin}|${kind}`] === true;

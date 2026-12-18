@@ -103,3 +103,19 @@ body.finding #url { text-align: left; padding-right: 64px; }
 #star { font-size: 16px; }
 #star.on { color: #f5b301; }
 #download { width: auto; padding: 0 8px; font-size: 12px; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+#lock { font-size: 13px; }
+#prompt {
+  position: absolute; inset: 52px auto auto 8px; height: 30px; max-width: calc(100% - 16px);
+  display: none; align-items: center; gap: 6px; padding: 0 6px 0 12px; border-radius: 9px;
+  background: var(--bg); border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+  transform: translateY(-90px); opacity: 0; transition: transform 0.18s ease, opacity 0.18s ease;
+}
+body.multi #prompt { top: 86px; }
+body.prompting #prompt { display: flex; }
+body.expanded #prompt { transform: none; opacity: 1; }
+#promptText { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#prompt button { height: 22px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+#prompt #pAllow { background: var(--accent); color: #fff; }
+#prompt #pClose { padding: 0 6px; background: transparent; color: var(--muted); }
