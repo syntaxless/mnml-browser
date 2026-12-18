@@ -504,58 +504,70 @@ ipcMain.on('nav:cmd', (event, cmd) => {
 });
 
 // Permissions. Electron grants everything by default, which is how sites end up with
-// geolocation, notifications and device access without asking. Policy here:
+// notifications and device access without asking. Policy here:
 //  - quietly granted: things that are needed for normal pages and carry no privacy cost
-//  - quietly denied: location, notifications, clipboard reads, device access and the rest
-//  - asked once per site per session: camera / microphone only (video calls need them)
+//  - asked once per site, then remembered (saved in userData/permissions.json):
+//    camera, microphone and location
+//  - quietly denied: notifications, clipboard reads, device access and the rest
 const ALLOW = new Set([
   'fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'speaker-selection',
 ]);
-const ASK = new Set(['media']);
-const mediaDecisions = new Map(); // "origin|kind" -> boolean, remembered until quit
+const LABELS = { video: 'camera', audio: 'microphone', geolocation: 'location' };
+const permFile = () => path.join(app.getPath('userData'), 'permissions.json');
+let decisions = {}; // "origin|kind" -> boolean
 const pending = new Map(); // "origin|kind" -> Promise<boolean>, so one dialog serves simultaneous requests
 
 const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+function loadDecisions() {
+  try { decisions = JSON.parse(fs.readFileSync(permFile(), 'utf8')) || {}; } catch { decisions = {}; }
+}
+function remember(key, allowed) {
+  decisions[key] = allowed;
+  try { fs.writeFileSync(permFile(), JSON.stringify(decisions)); } catch { /* best effort */ }
+}
 
-function askMedia(wc, origin, kinds) {
-  const key = `${origin}|${kinds.join('+')}`;
-  if (mediaDecisions.has(key)) return Promise.resolve(mediaDecisions.get(key));
-  if (pending.has(key)) return pending.get(key);
+// Ask about every undecided kind in one dialog; resolves true only if all kinds are allowed.
+async function askPermission(wc, origin, kinds) {
   const state = windows.get(wc.id);
-  const what = kinds.map((k) => (k === 'video' ? 'camera' : 'microphone')).join(' and ');
-  const promise = dialog.showMessageBox(state ? state.win : undefined, {
-    type: 'question',
-    buttons: ['Allow', 'Block'],
-    defaultId: 1,
-    cancelId: 1,
-    message: `${origin} wants to use your ${what}.`,
-    detail: 'Your choice is remembered until you quit MNML.',
-  }).then(({ response }) => {
-    const allowed = response === 0;
-    mediaDecisions.set(key, allowed);
-    pending.delete(key);
-    return allowed;
-  });
-  pending.set(key, promise);
-  return promise;
+  const undecided = kinds.filter((k) => !(`${origin}|${k}` in decisions));
+  if (undecided.length) {
+    const key = `${origin}|${undecided.join('+')}`;
+    if (!pending.has(key)) {
+      const what = undecided.map((k) => LABELS[k]).join(' and ');
+      pending.set(key, dialog.showMessageBox(state ? state.win : undefined, {
+        type: 'question',
+        buttons: ['Allow', 'Block'],
+        defaultId: 1,
+        cancelId: 1,
+        message: `${origin} wants to use your ${what}.`,
+        detail: 'Your choice is remembered for this site.',
+      }).then(({ response }) => {
+        for (const k of undecided) remember(`${origin}|${k}`, response === 0);
+        pending.delete(key);
+      }));
+    }
+    await pending.get(key);
+  }
+  return kinds.every((k) => decisions[`${origin}|${k}`] === true);
 }
 
 function setupPermissions() {
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (ALLOW.has(permission)) return callback(true);
-    if (!ASK.has(permission)) return callback(false); // e.g. geolocation: no prompt, no access
+    let kinds = [];
+    if (permission === 'geolocation') kinds = ['geolocation'];
+    else if (permission === 'media') kinds = (details.mediaTypes || []).filter((k) => k === 'audio' || k === 'video');
     const origin = originOf(details.requestingUrl);
-    const kinds = (details.mediaTypes || []).filter((k) => k === 'audio' || k === 'video');
-    if (!origin || !kinds.length || !windows.has(wc.id)) return callback(false);
-    return askMedia(wc, origin, kinds).then(callback);
+    if (!kinds.length || !origin || !windows.has(wc.id)) return callback(false);
+    return askPermission(wc, origin, kinds).then(callback);
   });
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
     if (ALLOW.has(permission)) return true;
+    if (permission === 'geolocation') return decisions[`${requestingOrigin}|geolocation`] === true;
     if (permission === 'media') {
       const kind = details && details.mediaType;
-      if (kind === 'audio' || kind === 'video') return mediaDecisions.get(`${requestingOrigin}|${kind}`) === true;
-      return false;
+      return (kind === 'audio' || kind === 'video') && decisions[`${requestingOrigin}|${kind}`] === true;
     }
     return false;
   });
@@ -565,6 +577,7 @@ function setupPermissions() {
 }
 
 app.whenReady().then(() => {
+  loadDecisions();
   setupPermissions();
   setupDownloads();
   loadBookmarks();

@@ -40,7 +40,7 @@ To save screenshots of pages as this browser renders them: `npm run screenshot -
 
 Bookmarks are a small JSON file in the user-data folder and show up as suggestions while you type in the address bar. Downloads go straight to your Downloads folder, with a small progress pill in the bar; click it when done to reveal the file.
 
-Right-click a page for link, image, copy/paste and Inspect actions. Location, notifications and other sensitive permissions are denied silently; only camera and microphone ask (once per site until you quit).
+Right-click a page for link, image, copy/paste and Inspect actions. Camera, microphone and location ask once per site and the answer is remembered (`permissions.json` in the user-data folder; delete the entry or file to be asked again). Notifications and other sensitive permissions are denied silently. On macOS, location also needs MNML enabled in System Settings > Privacy & Security > Location Services; on Windows and Linux, Chromium's location lookup needs a Google API key in the `GOOGLE_API_KEY` environment variable.
 
 ## How it's built
 
