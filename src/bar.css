@@ -61,6 +61,7 @@ body.expanded #bar { transform: none; opacity: 1; }
   color: var(--fg); font-size: 20px; line-height: 1; cursor: default;
 }
 #reload { font-size: 16px; }
+#newtab { font-size: 18px; }
 .icon:hover:not(:disabled) { background: var(--field); }
 .icon:disabled { color: var(--muted); opacity: 0.45; }
 
@@ -71,3 +72,28 @@ body.expanded #bar { transform: none; opacity: 1; }
   text-align: center; text-overflow: ellipsis; user-select: text;
 }
 #url:focus { background: var(--field-focus); text-align: left; box-shadow: 0 0 0 3px var(--ring); }
+
+#tabs {
+  position: absolute; inset: 52px 8px auto 8px; height: 28px;
+  display: none; gap: 4px; align-items: center;
+  transform: translateY(-90px); opacity: 0;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+body.multi #tabs { display: flex; }
+body.expanded #tabs { transform: none; opacity: 1; }
+.tab {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 180px;
+  height: 26px; padding: 0 6px 0 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  color: var(--muted); cursor: default;
+}
+.tab.active { color: var(--fg); background: var(--field-focus); }
+.tab span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab.loading span::before { content: "\2022 "; color: var(--accent); }
+.tab button {
+  width: 16px; height: 16px; border: 0; border-radius: 4px; padding: 0;
+  background: transparent; color: inherit; font-size: 13px; line-height: 1;
+}
+.tab button:hover { background: var(--field); }

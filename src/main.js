@@ -4,16 +4,17 @@ const {
   app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, dialog, session, nativeTheme, screen,
 } = require('electron');
 const path = require('path');
+const fs = require('fs');
 
 const HOME_URL = 'https://www.google.com';
 const SEARCH_URL = 'https://www.google.com/search?q=';
 const BAR_COLLAPSED = 3; // thin strip that only carries the load-progress line, in px
 const BAR_EXPANDED = 52;
+const TABS_ROW = 34; // extra height for the tab strip, shown when there is more than one tab
 const HOT_ZONE = 10; // pointer within this many px of the top edge reveals the bar
-const KEEP_ZONE = BAR_EXPANDED + 14; // bar stays open while the pointer is within this
 const REVEAL_DWELL = 80; // ms the pointer must rest in the hot zone (ignores fly-bys)
 const HIDE_DELAY = 500; // ms the pointer must stay away before the bar hides
-const CORNER_RADIUS = 10; // window corner rounding, in px
+const CORNER_RADIUS = 10; // our own corner rounding on Windows/Linux (macOS uses the native one), in px
 const isMac = process.platform === 'darwin';
 
 // Some sites (Google sign-in, a few streaming services) reject the default
@@ -24,7 +25,7 @@ app.userAgentFallback = app.userAgentFallback
 
 app.setName('MNML'); // after the user-agent cleanup, which strips the package name token
 
-const windows = new Map(); // webContents id (bar or page) -> window state
+const windows = new Map(); // webContents id (bar or any tab) -> window state
 
 function toUrl(input) {
   const text = input.trim();
@@ -35,21 +36,60 @@ function toUrl(input) {
   return SEARCH_URL + encodeURIComponent(text);
 }
 
-function createWindow(url = HOME_URL) {
+// --- Windows and tabs ----------------------------------------------------------
+// One window holds several tabs; each tab is its own WebContentsView stacked in the
+// window, with only the active one visible. The bar view floats above all of them.
+const allStates = new Set();
+let quitting = false;
+
+const sessionFile = () => path.join(app.getPath('userData'), 'session.json');
+let saveTimer = null;
+function saveSession() {
+  if (quitting) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(writeSession, 400);
+}
+function writeSession() {
+  clearTimeout(saveTimer);
+  const data = [...allStates].filter((st) => !st.win.isDestroyed()).map((st) => ({
+    bounds: st.win.isMaximized() ? st.normalBounds : st.win.getBounds(),
+    active: st.tabs.indexOf(st.active),
+    tabs: st.tabs.map((t) => t.view.webContents.getURL()).filter((u) => /^(https?|file):/i.test(u)),
+  })).filter((w) => w.tabs.length);
+  if (!data.length) return;
+  try { fs.writeFileSync(sessionFile(), JSON.stringify(data)); } catch { /* best effort */ }
+}
+function readSession() {
+  if (process.env.MNML_NO_RESTORE) return [];
+  try {
+    const data = JSON.parse(fs.readFileSync(sessionFile(), 'utf8'));
+    return Array.isArray(data) ? data.filter((w) => w && Array.isArray(w.tabs) && w.tabs.length) : [];
+  } catch { return []; }
+}
+
+function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
   const win = new BaseWindow({
     width: 1280,
     height: 820,
+    ...(bounds || {}),
     minWidth: 400,
     minHeight: 300,
-    frame: false, // no title bar, no OS chrome
-    transparent: true, // lets the rounded corners show the desktop behind them
-    backgroundColor: '#00000000',
     show: false,
+    ...(isMac
+      ? {
+        // Native window: macOS draws its own corner radius and shadow. The title bar is
+        // hidden (content runs edge to edge) and the stock traffic lights are removed below.
+        titleBarStyle: 'hidden',
+        backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff',
+      }
+      : {
+        frame: false, // no title bar, no OS chrome
+        transparent: true, // lets our own rounded corners show the desktop behind them
+        backgroundColor: '#00000000',
+      }),
   });
+  if (isMac) win.setWindowButtonVisibility(false);
 
-  const page = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true },
-  });
   const bar = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'bar-preload.js'),
@@ -58,35 +98,42 @@ function createWindow(url = HOME_URL) {
     },
   });
   bar.setBackgroundColor('#00000000'); // transparent, so it floats over the page
-  page.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff');
-
-  win.contentView.addChildView(page);
-  win.contentView.addChildView(bar); // added last = drawn on top
+  win.contentView.addChildView(bar);
 
   const state = {
-    win, page, bar, expanded: false, fullscreen: false, barFocused: false, suppress: false, hotSince: null, leaveAt: null, drag: null,
+    win, bar, tabs: [], active: null, normalBounds: win.getBounds(),
+    expanded: false, fullscreen: false, barFocused: false, suppress: false, hotSince: null, leaveAt: null, drag: null,
   };
-  windows.set(page.webContents.id, state);
+  Object.defineProperty(state, 'page', { get: () => state.active.view });
+  allStates.add(state);
   windows.set(bar.webContents.id, state);
 
-  const layout = () => {
+  const barHeight = () => {
+    if (state.fullscreen) return 0;
+    if (!state.expanded) return BAR_COLLAPSED;
+    return state.tabs.length > 1 ? BAR_EXPANDED + TABS_ROW : BAR_EXPANDED;
+  };
+  state.keepZone = () => barHeight() + 14;
+  state.layout = () => {
     const { width, height } = win.getContentBounds();
     // Square corners when the window fills the screen, rounded otherwise.
-    const radius = win.isMaximized() || win.isFullScreen() ? 0 : CORNER_RADIUS;
-    page.setBorderRadius(radius);
+    const radius = isMac || win.isMaximized() || win.isFullScreen() ? 0 : CORNER_RADIUS;
+    for (const t of state.tabs) {
+      t.view.setBorderRadius(radius);
+      t.view.setBounds({ x: 0, y: 0, width, height });
+    }
     bar.setBorderRadius(radius);
-    page.setBounds({ x: 0, y: 0, width, height });
-    const barHeight = state.fullscreen ? 0 : state.expanded ? BAR_EXPANDED : BAR_COLLAPSED;
-    bar.setBounds({ x: 0, y: 0, width, height: barHeight });
+    bar.setBounds({ x: 0, y: 0, width, height: barHeight() });
   };
-  state.layout = layout;
-  win.on('resize', layout);
-  for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, layout);
-  layout();
+  win.on('resize', state.layout);
+  for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, state.layout);
+  for (const ev of ['resize', 'move']) {
+    win.on(ev, () => { if (!win.isMaximized() && !win.isFullScreen()) state.normalBounds = win.getBounds(); saveSession(); });
+  }
 
-  const sendState = () => {
-    if (bar.webContents.isDestroyed()) return;
-    const wc = page.webContents;
+  state.sendState = () => {
+    if (bar.webContents.isDestroyed() || !state.active) return;
+    const wc = state.active.view.webContents;
     bar.webContents.send('nav:state', {
       url: wc.getURL(),
       title: wc.getTitle(),
@@ -95,48 +142,111 @@ function createWindow(url = HOME_URL) {
       canGoForward: wc.navigationHistory.canGoForward(),
       maximized: win.isMaximized(),
       isMac,
+      tabs: state.tabs.map((t) => ({
+        id: t.id,
+        title: t.view.webContents.getTitle() || hostOf(t.view.webContents.getURL()) || 'New Tab',
+        active: t === state.active,
+        loading: t.view.webContents.isLoading(),
+      })),
     });
   };
-  state.sendState = sendState;
-  const wc = page.webContents;
-  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) {
-    wc.on(ev, sendState);
-  }
-  wc.on('page-title-updated', (_e, title) => win.setTitle(title));
-  win.on('maximize', sendState);
-  win.on('unmaximize', sendState);
-  bar.webContents.on('did-finish-load', sendState);
-
-  // HTML5 fullscreen (video players etc.): hide the bar entirely.
-  wc.on('enter-html-full-screen', () => { state.fullscreen = true; win.setFullScreen(true); layout(); });
-  wc.on('leave-html-full-screen', () => { state.fullscreen = false; win.setFullScreen(false); layout(); });
-
-  // target=_blank and window.open open a new borderless window.
-  wc.setWindowOpenHandler(({ url: target }) => {
-    createWindow(target);
-    return { action: 'deny' };
-  });
-
-  wc.on('context-menu', (_e, params) => pageContextMenu(state, params));
-  wc.on('before-input-event', (e, input) => handleShortcut(state, e, input));
+  win.on('maximize', state.sendState);
+  win.on('unmaximize', state.sendState);
+  bar.webContents.on('did-finish-load', state.sendState);
   bar.webContents.on('before-input-event', (e, input) => handleShortcut(state, e, input));
 
-  state.watcher = setInterval(() => watchPointer(state), 50);
-
+  win.on('close', () => {
+    // Closing one of several windows forgets it; the last one is kept so it comes back next launch.
+    if (!quitting && allStates.size > 1) { allStates.delete(state); writeSession(); }
+  });
   win.on('closed', () => {
     clearInterval(state.watcher);
     stopDrag(state);
-    windows.delete(page.webContents.id);
+    allStates.delete(state);
+    for (const t of state.tabs) { windows.delete(t.view.webContents.id); t.view.webContents.close(); }
     windows.delete(bar.webContents.id);
-    page.webContents.close();
     bar.webContents.close();
   });
 
+  state.watcher = setInterval(() => watchPointer(state), 50);
   bar.webContents.loadFile(path.join(__dirname, 'bar.html'));
-  if (url) wc.loadURL(url);
+
+  const list = urls.length ? urls : [null];
+  list.forEach((u, i) => createTab(state, u, { activate: i === Math.min(active, list.length - 1) }));
   win.show();
-  if (!url) setExpanded(state, true, { focus: true });
   return state;
+}
+
+const hostOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+let tabSeq = 0;
+
+function createTab(state, url, { activate = true } = {}) {
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true } });
+  view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#ffffff');
+  const tab = { id: ++tabSeq, view };
+  const wc = view.webContents;
+  const { win, bar } = state;
+
+  state.tabs.push(tab);
+  windows.set(wc.id, state);
+  win.contentView.addChildView(view);
+  win.contentView.addChildView(bar); // re-adding moves the bar back on top
+  view.setVisible(false);
+
+  const refresh = () => { if (tab === state.active) state.sendState(); };
+  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page']) {
+    wc.on(ev, () => { refresh(); if (ev.startsWith('did-navigate')) saveSession(); });
+  }
+  wc.on('page-title-updated', (_e, title) => { state.sendState(); if (tab === state.active) state.win.setTitle(title); });
+
+  // HTML5 fullscreen (video players etc.): hide the bar entirely.
+  wc.on('enter-html-full-screen', () => { state.fullscreen = true; win.setFullScreen(true); state.layout(); });
+  wc.on('leave-html-full-screen', () => { state.fullscreen = false; win.setFullScreen(false); state.layout(); });
+
+  // target=_blank and window.open open a new tab in this window.
+  wc.setWindowOpenHandler(({ url: target }) => {
+    createTab(state, target);
+    return { action: 'deny' };
+  });
+  wc.on('context-menu', (_e, params) => pageContextMenu(state, tab, params));
+  wc.on('before-input-event', (e, input) => handleShortcut(state, e, input));
+
+  state.layout();
+  if (url) wc.loadURL(url);
+  if (activate) activateTab(state, tab, { focusBar: !url });
+  else state.sendState();
+  saveSession();
+  return tab;
+}
+
+function activateTab(state, tab, { focusBar = false } = {}) {
+  if (!tab) return;
+  state.active = tab;
+  for (const t of state.tabs) t.view.setVisible(t === tab);
+  state.win.setTitle(tab.view.webContents.getTitle());
+  state.layout();
+  state.sendState();
+  if (focusBar) setExpanded(state, true, { focus: true });
+  else tab.view.webContents.focus();
+  saveSession();
+}
+
+function closeTab(state, tab) {
+  const i = state.tabs.indexOf(tab);
+  if (i < 0) return;
+  if (state.tabs.length === 1) { state.win.close(); return; }
+  state.tabs.splice(i, 1);
+  windows.delete(tab.view.webContents.id);
+  state.win.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+  if (state.active === tab) activateTab(state, state.tabs[Math.min(i, state.tabs.length - 1)]);
+  else { state.layout(); state.sendState(); }
+  saveSession();
+}
+
+function cycleTab(state, delta) {
+  const n = state.tabs.length;
+  activateTab(state, state.tabs[(state.tabs.indexOf(state.active) + delta + n) % n]);
 }
 
 function setExpanded(state, expanded, { focus = false } = {}) {
@@ -163,7 +273,7 @@ function watchPointer(state) {
   const inX = p.x >= b.x && p.x < b.x + b.width;
   const dy = p.y - b.y;
   const inHot = inX && dy >= 0 && dy < HOT_ZONE && win.isFocused();
-  const inKeep = inX && dy >= 0 && dy < KEEP_ZONE;
+  const inKeep = inX && dy >= 0 && dy < state.keepZone();
 
   if (!state.expanded) {
     if (!inKeep) state.suppress = false; // re-arm once the pointer has left after a navigation
@@ -204,13 +314,20 @@ function handleShortcut(state, e, input) {
   if (input.type !== 'keyDown') return;
   const mod = isMac ? input.meta : input.control;
   const key = input.key.toLowerCase();
-  const wc = state.page.webContents;
+  const wc = state.active.view.webContents;
   const nav = wc.navigationHistory;
   let handled = true;
   if (mod && key === 'l') setExpanded(state, true, { focus: true });
-  else if (mod && key === 'n') createWindow(null);
-  else if (mod && key === 't') createWindow(null);
-  else if (mod && key === 'w') state.win.close();
+  else if (mod && key === 'n') createWindow([]);
+  else if (mod && key === 't') createTab(state, null);
+  else if (mod && key === 'w') closeTab(state, state.active);
+  else if (mod && input.shift && key === 'w') state.win.close();
+  else if (input.control && key === 'tab') cycleTab(state, input.shift ? -1 : 1);
+  else if (mod && input.shift && (key === '[' || key === '{')) cycleTab(state, -1);
+  else if (mod && input.shift && (key === ']' || key === '}')) cycleTab(state, 1);
+  else if (mod && !input.shift && !input.alt && /^[1-9]$/.test(key)) {
+    activateTab(state, key === '9' ? state.tabs[state.tabs.length - 1] : state.tabs[Number(key) - 1]);
+  }
   else if (mod && input.shift && key === 'r') wc.reloadIgnoringCache();
   else if (mod && key === 'r') wc.reload();
   else if (key === 'f5') wc.reload();
@@ -225,19 +342,19 @@ function handleShortcut(state, e, input) {
   if (handled) e.preventDefault();
 }
 
-function pageContextMenu(state, params) {
-  const wc = state.page.webContents;
+function pageContextMenu(state, tab, params) {
+  const wc = tab.view.webContents;
   const items = [];
   if (params.linkURL) {
     items.push(
-      { label: 'Open Link in New Window', click: () => createWindow(params.linkURL) },
+      { label: 'Open Link in New Tab', click: () => createTab(state, params.linkURL, { activate: false }) },
       { label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) },
       { type: 'separator' },
     );
   }
   if (params.hasImageContents && params.srcURL) {
     items.push(
-      { label: 'Open Image in New Window', click: () => createWindow(params.srcURL) },
+      { label: 'Open Image in New Tab', click: () => createTab(state, params.srcURL) },
       { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
       { type: 'separator' },
     );
@@ -283,6 +400,16 @@ ipcMain.on('nav:go', (event, input) => {
   state.suppress = true;
   setExpanded(state, false);
 });
+ipcMain.on('tab:select', (event, id) => {
+  const state = stateFor(event);
+  const tab = state && state.tabs.find((t) => t.id === id);
+  if (tab) activateTab(state, tab);
+});
+ipcMain.on('tab:close', (event, id) => {
+  const state = stateFor(event);
+  const tab = state && state.tabs.find((t) => t.id === id);
+  if (tab) closeTab(state, tab);
+});
 ipcMain.on('nav:cmd', (event, cmd) => {
   const state = stateFor(event);
   if (!state) return;
@@ -293,6 +420,7 @@ ipcMain.on('nav:cmd', (event, cmd) => {
     case 'forward': wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward(); break;
     case 'reload': wc.isLoading() ? wc.stop() : wc.reload(); break;
     case 'close': win.close(); break;
+    case 'newtab': createTab(state, null); break;
     case 'minimize': win.minimize(); break;
     case 'maximize': win.isMaximized() ? win.unmaximize() : win.maximize(); break;
   }
@@ -367,8 +495,13 @@ app.whenReady().then(() => {
   } else {
     Menu.setApplicationMenu(null);
   }
-  createWindow(process.argv.find((a) => /^(https?|file):\/\//.test(a)) || HOME_URL);
-  app.on('activate', () => { if (windows.size === 0) createWindow(); });
+  const restored = readSession();
+  const arg = process.argv.find((a) => /^(https?|file):\/\//.test(a));
+  restored.forEach((w) => createWindow(w.tabs, { bounds: w.bounds, active: w.active }));
+  if (arg) createWindow([arg]);
+  else if (!restored.length) createWindow([HOME_URL]);
+  app.on('activate', () => { if (allStates.size === 0) createWindow([HOME_URL]); });
 });
 
+app.on('before-quit', () => { writeSession(); quitting = true; });
 app.on('window-all-closed', () => { if (!isMac) app.quit(); });

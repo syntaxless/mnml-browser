@@ -24,7 +24,28 @@ function render() {
   body.classList.toggle('done', !current.loading);
 }
 
-window.browser.onState((s) => { current = s; render(); });
+const tabsEl = document.getElementById('tabs');
+function renderTabs() {
+  const tabs = current.tabs || [];
+  body.classList.toggle('multi', tabs.length > 1);
+  tabsEl.replaceChildren(...tabs.map((t) => {
+    const el = document.createElement('div');
+    el.className = `tab${t.active ? ' active' : ''}${t.loading ? ' loading' : ''}`;
+    el.title = t.title;
+    const label = document.createElement('span');
+    label.textContent = t.title;
+    const x = document.createElement('button');
+    x.textContent = '\u00d7';
+    x.title = 'Close tab';
+    x.addEventListener('click', (e) => { e.stopPropagation(); window.browser.closeTab(t.id); });
+    el.append(label, x);
+    el.addEventListener('click', () => window.browser.selectTab(t.id));
+    el.addEventListener('auxclick', (e) => { if (e.button === 1) window.browser.closeTab(t.id); });
+    return el;
+  }));
+}
+
+window.browser.onState((s) => { current = s; render(); renderTabs(); });
 window.browser.onExpanded(({ expanded, focus }) => {
   body.classList.toggle('expanded', expanded);
   if (focus) {
@@ -52,7 +73,7 @@ document.querySelectorAll('[data-cmd]').forEach((el) =>
   el.addEventListener('click', () => window.browser.cmd(el.dataset.cmd)));
 
 // Drag the window by any empty part of the bar (including the margin around it).
-const isControl = (el) => el.closest('button, input');
+const isControl = (el) => el.closest('button, input, .tab');
 document.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isControl(e.target)) return;
   document.documentElement.setPointerCapture(e.pointerId);
