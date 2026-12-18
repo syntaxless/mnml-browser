@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, sign and notarize MNML.dmg on your Mac. Credentials come from the environment only.
+# Build, sign and notarize MNML-<version>.dmg on your Mac. Credentials come from the environment only.
 #   export APPLE_ID="you@example.com"
 #   export APPLE_APP_SPECIFIC_PASSWORD="xxxx-xxxx-xxxx-xxxx"
 #   export APPLE_TEAM_ID="ABCDE12345"
@@ -25,4 +25,4 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 spctl --assess --type execute --verbose=4 "$APP"
 xcrun stapler validate "$APP"
 echo
-echo "Signed and notarized: dist/MNML.dmg"
+echo "Signed and notarized: $(ls dist/*.dmg)"

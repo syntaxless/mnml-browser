@@ -39,7 +39,7 @@
     },
     "dmg": {
       "title": "${productName} ${version}",
-      "artifactName": "${productName}.${ext}"
+      "artifactName": "${productName}-${version}.${ext}"
     }
   }
 }

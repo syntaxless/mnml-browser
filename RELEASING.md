@@ -15,11 +15,11 @@ export APPLE_TEAM_ID="ABCDE12345"
 npm run release:mac
 ```
 
-Nothing is stored in files. The script builds the universal app, signs it, submits it to Apple for notarization (takes a few minutes), staples the ticket, verifies it with `codesign`/`spctl`/`stapler`, and writes `dist/MNML.dmg`. Bump `version` in `package.json` first for a new release.
+Nothing is stored in files. The script builds the universal app, signs it, submits it to Apple for notarization (takes a few minutes), staples the ticket, verifies it with `codesign`/`spctl`/`stapler`, and writes `dist/MNML-<version>.dmg` (the version is in the filename so releases never get mixed up). Bump `version` in `package.json` first for a new release.
 
 ## Publish
 
-1. Upload `dist/MNML.dmg` anywhere that serves files over HTTPS (GitHub Releases, S3/R2, your own server).
+1. Upload `dist/MNML-<version>.dmg` anywhere that serves files over HTTPS (GitHub Releases, S3/R2, your own server).
 
 ## Notes
 
