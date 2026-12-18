@@ -6,6 +6,7 @@ const path = require('path');
 
 const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
 process.argv = process.argv.filter((a) => !urls.includes(a)); // main.js opens its home page
+process.env.MNML_NO_RESTORE = '1'; // don't reopen the previous session's tabs
 require('../src/main.js');
 
 const outDir = path.join(__dirname, '..', 'screenshots');

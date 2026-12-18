@@ -19,9 +19,17 @@
       <button class="icon" data-cmd="reload" id="reload" title="Reload">&#8635;</button>
     </div>
     <form id="form" autocomplete="off">
-      <input id="url" spellcheck="false" placeholder="Search or enter address">
+      <input id="url" spellcheck="false" placeholder="Search or enter address" list="marks">
+      <datalist id="marks"></datalist>
+      <span id="findcount" hidden></span>
     </form>
+    <button class="icon" id="download" hidden></button>
+    <button class="icon" id="lock" title="Site permissions (Shift+Cmd/Ctrl+P)" hidden>&#128274;</button>
+    <button class="icon" id="star" title="Bookmark this page (Cmd/Ctrl+D)">&#9734;</button>
+    <button class="icon" data-cmd="newtab" id="newtab" title="New tab (Cmd/Ctrl+T)">+</button>
   </div>
+  <div id="tabs"></div>
+  <div id="prompt"><span id="promptText"></span><button id="pAllow">Allow</button><button id="pBlock">Block</button><button id="pClose" title="Not now">&times;</button></div>
 <script src="bar.js"></script>
 </body>
 </html>

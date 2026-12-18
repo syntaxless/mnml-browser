@@ -1,6 +1,6 @@
 {
   "name": "mnml",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MNML: a minimalist, borderless, Arc-style browser built on Chromium via Electron",
   "main": "src/main.js",
   "private": true,
@@ -35,7 +35,15 @@
           ]
         }
       ],
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSLocationUsageDescription": "Websites you allow can use your location, for example for maps.",
+        "NSLocationWhenInUseUsageDescription": "Websites you allow can use your location, for example for maps.",
+        "NSCameraUsageDescription": "Websites you allow can use your camera.",
+        "NSMicrophoneUsageDescription": "Websites you allow can use your microphone."
+      },
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
     },
     "dmg": {
       "title": "${productName} ${version}",

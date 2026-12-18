@@ -27,7 +27,7 @@ html, body {
   color: var(--fg);
   user-select: none;
 }
-#strip { position: absolute; inset: 0 0 auto 0; height: 6px; }
+#strip { position: absolute; inset: 0 0 auto 0; height: 3px; overflow: hidden; }
 #progress {
   height: 2px; width: 0; background: var(--accent); opacity: 0;
   transition: width 0.4s ease, opacity 0.3s ease;
@@ -45,10 +45,8 @@ body.done #progress { width: 100%; opacity: 0; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
   transform: translateY(-56px); opacity: 0;
   transition: transform 0.18s ease, opacity 0.18s ease;
-  -webkit-app-region: drag; /* grab the bar to move the window */
 }
 body.expanded #bar { transform: none; opacity: 1; }
-button, input { -webkit-app-region: no-drag; }
 
 .group { display: flex; align-items: center; gap: 2px; }
 #traffic { gap: 7px; padding-right: 4px; }
@@ -63,13 +61,61 @@ button, input { -webkit-app-region: no-drag; }
   color: var(--fg); font-size: 20px; line-height: 1; cursor: default;
 }
 #reload { font-size: 16px; }
+#newtab { font-size: 18px; }
 .icon:hover:not(:disabled) { background: var(--field); }
 .icon:disabled { color: var(--muted); opacity: 0.45; }
 
-#form { flex: 1; min-width: 0; }
+#form { flex: 1; min-width: 0; position: relative; }
 #url {
   width: 100%; height: 28px; padding: 0 12px; border: 0; border-radius: 8px;
   background: var(--field); color: var(--fg); font: inherit; outline: none;
   text-align: center; text-overflow: ellipsis; user-select: text;
 }
 #url:focus { background: var(--field-focus); text-align: left; box-shadow: 0 0 0 3px var(--ring); }
+
+#tabs {
+  position: absolute; inset: 52px 8px auto 8px; height: 28px;
+  display: none; gap: 4px; align-items: center;
+  transform: translateY(-90px); opacity: 0;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+body.multi #tabs { display: flex; }
+body.expanded #tabs { transform: none; opacity: 1; }
+.tab {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 180px;
+  height: 26px; padding: 0 6px 0 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  color: var(--muted); cursor: default;
+}
+.tab.active { color: var(--fg); background: var(--field-focus); }
+.tab span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab.loading span::before { content: "\2022 "; color: var(--accent); }
+.tab button {
+  width: 16px; height: 16px; border: 0; border-radius: 4px; padding: 0;
+  background: transparent; color: inherit; font-size: 13px; line-height: 1;
+}
+.tab button:hover { background: var(--field); }
+
+#findcount { position: absolute; right: 10px; top: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
+body.finding #url { text-align: left; padding-right: 64px; }
+#star { font-size: 16px; }
+#star.on { color: #f5b301; }
+#download { width: auto; padding: 0 8px; font-size: 12px; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+#lock { font-size: 13px; }
+#prompt {
+  position: absolute; inset: 52px auto auto 8px; height: 30px; max-width: calc(100% - 16px);
+  display: none; align-items: center; gap: 6px; padding: 0 6px 0 12px; border-radius: 9px;
+  background: var(--bg); border: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+  transform: translateY(-90px); opacity: 0; transition: transform 0.18s ease, opacity 0.18s ease;
+}
+body.multi #prompt { top: 86px; }
+body.prompting #prompt { display: flex; }
+body.expanded #prompt { transform: none; opacity: 1; }
+#promptText { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#prompt button { height: 22px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+#prompt #pAllow { background: var(--accent); color: #fff; }
+#prompt #pClose { padding: 0 6px; background: transparent; color: var(--muted); }

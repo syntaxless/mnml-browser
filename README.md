@@ -18,28 +18,35 @@ To save screenshots of pages as this browser renders them: `npm run screenshot -
 
 ## Using it
 
-- Move the pointer to the very top edge of the window to reveal the bar. It hides again when the pointer leaves, unless you're typing in it.
-- Drag the bar to move the window, double-click it to maximize. The coloured dots close, minimize and maximize.
+- Rest the pointer at the very top edge of the window to reveal the bar. It hides half a second after the pointer leaves, and never while you're typing in it.
+- Drag any empty part of the bar to move the window, double-click it to maximize. The coloured dots close, minimize and maximize.
 - Type a URL or a search (Google by default; change `SEARCH_URL` in `src/main.js`).
-- Links that open a new tab open a new borderless window instead.
+- Tabs: links that open a new tab, and Cmd+T, open tabs in the same window. The tab strip appears under the bar when there is more than one. Open tabs and window positions are restored on the next launch.
 
 | Shortcut (Cmd on macOS, Ctrl elsewhere) | Action |
 | --- | --- |
 | Cmd+L | Show and focus the address bar (Esc hides it) |
-| Cmd+N / Cmd+T | New window |
-| Cmd+W | Close window |
+| Cmd+T | New tab |
+| Cmd+W / Shift+Cmd+W | Close tab / close window |
+| Cmd+N | New window |
+| Cmd+1 to 8, Cmd+9 | Go to tab N, last tab |
+| Ctrl+Tab / Ctrl+Shift+Tab, Shift+Cmd+[ / ] | Next / previous tab |
 | Cmd+[ / Cmd+] (or Alt+Left/Right) | Back / forward |
 | Cmd+R, Shift+Cmd+R, F5 | Reload, hard reload |
 | Cmd+= / Cmd+- / Cmd+0 | Zoom in / out / reset |
+| Cmd+F | Find in page (Enter / Shift+Enter for next / previous, Esc closes) |
+| Cmd+D | Bookmark or unbookmark the page (star in the bar) |
 | F12 or Cmd+Alt+I | DevTools |
 
-Right-click a page for link, image, copy/paste and Inspect actions. Camera, microphone, location and notification requests ask before they're allowed.
+Bookmarks are a small JSON file in the user-data folder and show up as suggestions while you type in the address bar. Downloads go straight to your Downloads folder, with a small progress pill in the bar; click it when done to reveal the file.
+
+Right-click a page for link, image, copy/paste and Inspect actions. Camera, microphone, location and notifications ask once per site, through a small chip in the bar rather than a popup. Chrome-style rules: a site is only asked after you click or type in the tab (never on page load or from a background tab), Block is remembered, and ignoring or closing the chip silences that site until you quit. Answers are saved in `permissions.json` in the user-data folder. A lock button appears in the bar for sites with saved choices (also Shift+Cmd+P) to change a choice, ask again, or reset everything. Other sensitive permissions are denied silently. On macOS, location also needs MNML enabled in System Settings > Privacy & Security > Location Services; on Windows and Linux, Chromium's location lookup needs a Google API key in the `GOOGLE_API_KEY` environment variable.
 
 ## How it's built
 
-- `src/main.js` creates a frameless `BaseWindow` with two `WebContentsView`s: the page, and a transparent bar view stacked on top. The bar view is a 6 px strip while hidden and grows to 52 px when hovered, so it never pushes the page down.
+- `src/main.js` creates a frameless `BaseWindow` with one `WebContentsView` per tab plus a transparent bar view stacked on top. The bar view is a 3 px strip while hidden and grows when revealed, so it never pushes the page down. The main process watches the pointer to decide when to reveal and hide it.
 - `src/bar.html`, `bar.css`, `bar.js` are the address bar UI; `bar-preload.js` is the small IPC bridge to the main process.
-- The window is transparent and both views get a 10 px corner radius (`CORNER_RADIUS` in `src/main.js`). Corners go square when maximized or fullscreen.
+- On macOS the window is a native one with a hidden title bar, so the system draws the corners and shadow. On Windows and Linux the window is frameless and transparent and the views get a 10 px corner radius (`CORNER_RADIUS` in `src/main.js`).
 - The page runs sandboxed with no Node access, and the user agent drops the `Electron/` token so sites treat it as regular Chrome.
 - Cookies and logins persist between launches in Electron's user-data folder.
 
