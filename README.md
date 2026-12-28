@@ -25,7 +25,7 @@ To save screenshots of pages as this browser renders them: `npm run screenshot -
 
 | Shortcut (Cmd on macOS, Ctrl elsewhere) | Action |
 | --- | --- |
-| Cmd+L | Show and focus the address bar (Esc hides it) |
+| Cmd+L | Show and focus the address bar (Esc hides it). Or touch the top edge of the window; the grip at the bar's left moves the window |
 | Cmd+T | New tab |
 | Cmd+W / Shift+Cmd+W | Close tab / close window |
 | Cmd+N | New window |

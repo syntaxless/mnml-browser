@@ -14,9 +14,10 @@ const PROMPT_ROW = 38; // extra height while a permission chip is showing
 const PROMPT_TIMEOUT = 15000; // ms before an unanswered chip goes away (counts as dismissed)
 const GESTURE_WINDOW = 10000; // ms after a click/keypress in a tab during which it may prompt
 const TABS_ROW = 34; // extra height for the tab strip, shown when there is more than one tab
-const HOT_ZONE = 10; // pointer within this many px of the top edge reveals the bar
-const REVEAL_DWELL = 80; // ms the pointer must rest in the hot zone (ignores fly-bys)
-const HIDE_DELAY = 500; // ms the pointer must stay away before the bar hides
+const HOT_ZONE = 16; // pointer within this many px of the top edge reveals the bar
+const REVEAL_DWELL = 60; // ms the pointer must rest in the hot zone (ignores fly-bys)
+const EDGE_ZONE = 3; // touching the very top edge reveals immediately, no dwell
+const HIDE_DELAY = 700; // ms the pointer must stay away before the bar hides
 const CORNER_RADIUS = 10; // our own corner rounding on Windows/Linux (macOS uses the native one), in px
 const isMac = process.platform === 'darwin';
 
@@ -116,7 +117,7 @@ function createWindow(urls = [HOME_URL], { bounds, active = 0 } = {}) {
     if (!state.expanded) return BAR_COLLAPSED;
     return BAR_EXPANDED + (state.tabs.length > 1 ? TABS_ROW : 0) + (state.prompts.length ? PROMPT_ROW : 0);
   };
-  state.keepZone = () => barHeight() + 14;
+  state.keepZone = () => barHeight() + 24;
   state.layout = () => {
     const { width, height } = win.getContentBounds();
     // Square corners when the window fills the screen, rounded otherwise.
@@ -294,7 +295,7 @@ function watchPointer(state) {
     if (!inKeep) state.suppress = false; // re-arm once the pointer has left after a navigation
     if (inHot && !state.suppress) {
       state.hotSince = state.hotSince || now;
-      if (now - state.hotSince >= REVEAL_DWELL) setExpanded(state, true);
+      if (dy < EDGE_ZONE || now - state.hotSince >= REVEAL_DWELL) setExpanded(state, true);
     } else {
       state.hotSince = null;
     }
