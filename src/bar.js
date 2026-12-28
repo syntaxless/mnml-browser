@@ -131,9 +131,10 @@ const isControl = (el) => el.closest('button, input, .tab, #prompt');
 document.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || isControl(e.target)) return;
   document.documentElement.setPointerCapture(e.pointerId);
+  body.classList.add('dragging');
   window.browser.drag(true);
 });
-const endDrag = () => window.browser.drag(false);
+const endDrag = () => { body.classList.remove('dragging'); window.browser.drag(false); };
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 window.addEventListener('blur', endDrag);

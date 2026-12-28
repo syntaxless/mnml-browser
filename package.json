@@ -1,6 +1,6 @@
 {
   "name": "mnml",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MNML: a minimalist, borderless, Arc-style browser built on Chromium via Electron",
   "main": "src/main.js",
   "private": true,
