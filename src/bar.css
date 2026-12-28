@@ -28,12 +28,6 @@ html, body {
   user-select: none;
 }
 #strip { position: absolute; inset: 0 0 auto 0; height: 3px; overflow: hidden; }
-#hint {
-  position: absolute; top: 0; left: 50%; width: 44px; height: 3px; margin-left: -22px;
-  border-radius: 0 0 3px 3px; background: var(--fg); opacity: 0.28;
-  transition: opacity 0.18s ease;
-}
-body.expanded #hint { opacity: 0; }
 #progress {
   height: 2px; width: 0; background: var(--accent); opacity: 0;
   transition: width 0.4s ease, opacity 0.3s ease;
